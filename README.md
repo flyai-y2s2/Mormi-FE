@@ -108,4 +108,18 @@ npm test
 
 ## 배포
 
-프런트엔드는 `mormi-web`을 Vercel 프로젝트 루트로 지정합니다. Vercel 서버 환경 변수에는 `BACKEND_ORIGIN`만 등록하고 반드시 배포된 Spring BE 주소를 넣습니다. `AI_ORIGIN`과 AI 서비스 키는 운영 FE에 등록하지 않습니다. Spring BE 운영 환경의 `MORMI_DIALOGUE_BASE_URL`, `MORMI_DIALOGUE_SERVICE_KEY`가 AI 연결을 담당합니다. 공식 프런트 원격 저장소는 `https://github.com/flyai-y2s2/Mormi-FE.git`입니다.
+`main`에 push하면 GitHub Actions([`deploy.yml`](.github/workflows/deploy.yml))가 `mormi-web` Docker 이미지를 NCP Container Registry에 올리고 배포 요청을 남깁니다. NCP Web/WAS VM의 배포 에이전트가 요청을 가져가 이미지 안의 [`deploy/ncp-deploy.sh`](mormi-web/deploy/ncp-deploy.sh)를 실행하고, 결과는 Actions에 표시됩니다. PR은 이미지 빌드만 확인합니다. 에이전트와 VM 구성은 [Mormi-INFRA `deploy/`](https://github.com/flyai-y2s2/Mormi-INFRA/tree/main/deploy)에 있습니다.
+
+```
+https://iamsam.kr → ALB(HTTPS) → Nginx(:80) → mormi-web(Next.js :3000) → mormi-backend(:8080)
+```
+
+- 이미지는 `npm run build:vercel`로 빌드하고 `next start`로 실행합니다. `build`/`start`는 vinext 실험 경로라 쓰지 않습니다.
+- 배포 스크립트는 새 컨테이너가 응답하지 않으면 직전 이미지로 되돌리고, 호스트 80번 포트의 Nginx 컨테이너(`mormi-nginx`)가 떠 있는지 확인합니다.
+- `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`, `NEXT_PUBLIC_POSTHOG_HOST`는 브라우저 번들에 들어가므로 GitHub **Variables**에 두고 빌드 때 넣습니다.
+- 서버 환경 변수는 배포 버킷의 `secrets/web.env`에 둡니다. `BACKEND_ORIGIN`은 같은 VM의 컨테이너 이름인 `http://mormi-backend:8080`입니다. 운영 모드는 `localhost`를 거부합니다.
+- `AI_ORIGIN`, `MORMI_AI_BASE_URL`과 AI 서비스 키, `ANTHROPIC_API_KEY`는 운영 FE에 넣지 않습니다. Spring BE의 `MORMI_DIALOGUE_BASE_URL`, `MORMI_DIALOGUE_SERVICE_KEY`가 AI 연결을 담당합니다. 들어 있으면 배포 로그에 경고가 남습니다.
+- 교사 리포트 프록시는 운영 모드에서 `https` 백엔드만 허용합니다. 같은 VM 안의 `http://mormi-backend:8080`을 쓰려면 `LOCAL_REPORT_ADMIN_ALLOW_INSECURE_ORIGIN=true`가 필요합니다. 전체 목록은 [Mormi-INFRA `deploy/web`](https://github.com/flyai-y2s2/Mormi-INFRA/blob/main/deploy/web/README.md)에 있습니다.
+- GitHub Secrets에는 CI 전용 Sub Account 키 `NCP_CI_ACCESS_KEY`, `NCP_CI_SECRET_KEY`를 둡니다.
+
+공식 프런트 원격 저장소는 `https://github.com/flyai-y2s2/Mormi-FE.git`입니다.

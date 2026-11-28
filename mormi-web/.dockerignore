@@ -1,0 +1,16 @@
+# Keep secrets, local builds, and dependencies out of the build context.
+.env*
+!.env.example
+node_modules
+.next
+.vinext
+.wrangler
+dist
+coverage
+tests
+docs
+*.tsbuildinfo
+npm-debug.log*
+.DS_Store
+Dockerfile
+.dockerignore
