@@ -1,0 +1,70 @@
+name: CI/CD (PR 빌드 검증, main → NCR → NCP)
+
+on:
+  push:
+    branches: [main]
+  # PR 단계에서는 이미지 빌드만 확인하고 배포하지 않는다.
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  # main 배포는 순서를 지켜야 하므로 취소하지 않고, PR 은 새 푸시가 이전 실행을 대체한다.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  NCR_REGISTRY: ${{ vars.NCR_REGISTRY || 'mormi-registry.kr.ncr.ntruss.com' }}
+  IMAGE_NAME: mormi-web
+  DEPLOY_BUCKET: ${{ vars.DEPLOY_BUCKET || 'mormi-pilot-deploy' }}
+
+jobs:
+  build-and-deploy:
+    name: Build image, push to NCR, deploy to NCP
+    runs-on: ubuntu-latest
+    # VM 에이전트가 1분마다 요청을 확인하고, 배포 스크립트는 최대 40분까지 돈다.
+    timeout-minutes: 60
+
+    defaults:
+      run:
+        working-directory: mormi-web
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # NEXT_PUBLIC_* 값은 브라우저 번들에 들어가므로 빌드할 때 넣는다. 공개 값이라 Variables 에 둔다.
+      - name: Build Docker image
+        id: image
+        env:
+          NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: ${{ vars.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN }}
+          NEXT_PUBLIC_POSTHOG_HOST: ${{ vars.NEXT_PUBLIC_POSTHOG_HOST }}
+        run: |
+          IMAGE_URI="${NCR_REGISTRY}/${IMAGE_NAME}:${GITHUB_SHA}"
+          docker build \
+            --build-arg NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN \
+            --build-arg NEXT_PUBLIC_POSTHOG_HOST \
+            -t "${IMAGE_URI}" .
+          echo "uri=${IMAGE_URI}" >> "$GITHUB_OUTPUT"
+
+      - name: Push image to NCR
+        if: github.event_name != 'pull_request'
+        env:
+          NCP_ACCESS_KEY: ${{ secrets.NCP_CI_ACCESS_KEY }}
+          NCP_SECRET_KEY: ${{ secrets.NCP_CI_SECRET_KEY }}
+        run: |
+          printf '%s' "${NCP_SECRET_KEY}" \
+            | docker login --username "${NCP_ACCESS_KEY}" --password-stdin "${NCR_REGISTRY}"
+          docker push "${{ steps.image.outputs.uri }}"
+
+      # NCP VM 은 Private 이라 SSH 로 들어갈 수 없다. 배포 버킷에 요청을 쓰면
+      # VM 의 mormi-deploy-agent 가 가져가 deploy/ncp-deploy.sh 를 실행한다.
+      - name: Request deploy and wait for the VM
+        if: github.event_name != 'pull_request'
+        env:
+          NCP_ACCESS_KEY: ${{ secrets.NCP_CI_ACCESS_KEY }}
+          NCP_SECRET_KEY: ${{ secrets.NCP_CI_SECRET_KEY }}
+        run: deploy/request-ncp-deploy.sh web "${{ steps.image.outputs.uri }}"
