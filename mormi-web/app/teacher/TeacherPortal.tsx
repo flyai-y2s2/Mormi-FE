@@ -50,7 +50,7 @@ function TeacherFrame({ educator, children }: { educator: EducatorProfile; child
   return <main className="teacher-portal">
     <header className="teacher-portal__header">
       <Link className="teacher-portal__brand" href="/teacher/cohorts"><span>모르미</span> 교사 학급</Link>
-      <div><span><b>{educator.displayName}</b> {educator.position}</span><small>{educator.organizationName}</small></div>
+      <div><span><b>{educator.displayName}</b> {educator.position}</span><small>{educator.organizationName}</small>{educator.organizationInviteCode && <small>기관 초대코드 <b>{educator.organizationInviteCode}</b></small>}</div>
       <button type="button" onClick={() => void logout()} disabled={loggingOut}>{loggingOut ? "나가는 중…" : "교사 로그아웃"}</button>
     </header>
     {children}

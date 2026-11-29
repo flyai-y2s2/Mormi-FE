@@ -46,6 +46,8 @@ export type EducatorProfile = {
   position: "교사" | "연구자";
   organizationId: number;
   organizationName: string;
+  // 같은 기관 교사에게 공유하는 코드. 이전에 저장된 세션에는 없을 수 있다.
+  organizationInviteCode?: string;
 };
 
 export type EducatorAuthResponse = {
@@ -54,6 +56,7 @@ export type EducatorAuthResponse = {
   position: "교사" | "연구자";
   organization_id: number;
   organization_name: string;
+  organization_invite_code?: string;
   access_token: string;
 };
 
@@ -732,11 +735,14 @@ export const api = {
     }, false);
   },
 
-  educatorSignup(organizationName: string, displayName: string, position: "교사" | "연구자", loginId: string, password: string) {
+  /** 초대코드가 있으면 그 기관에 합류하고, 없으면 기관 이름으로 새 기관을 만든다. */
+  educatorSignup(organization: { name: string } | { inviteCode: string }, displayName: string, position: "교사" | "연구자", loginId: string, password: string) {
     return apiRequest<EducatorAuthResponse>("/v1/auth/educators/signup", {
       method: "POST",
       body: JSON.stringify({
-        organization_name: organizationName,
+        ...("inviteCode" in organization
+          ? { organization_invite_code: organization.inviteCode }
+          : { organization_name: organization.name }),
         display_name: displayName,
         position,
         login_id: loginId,

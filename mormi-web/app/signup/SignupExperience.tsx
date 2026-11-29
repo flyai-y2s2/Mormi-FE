@@ -14,7 +14,8 @@ import {
 import { toAuthFailure, type AuthField, type AuthFailure } from "../auth-errors";
 
 type SignupRole = "learner" | "educator";
-type EducatorField = "organizationName" | "displayName" | "position" | "loginId" | "password";
+type EducatorField = "organizationName" | "organizationInviteCode" | "displayName" | "position" | "loginId" | "password";
+type OrganizationMode = "create" | "join";
 const LOGIN_ID_PATTERN = /^[a-zA-Z0-9]{4,20}$/;
 
 function AuthInput({ id, label, hint, error, action, ...inputProps }: {
@@ -131,7 +132,9 @@ function educatorFailure(error: unknown) {
   const fallback = "가입 정보를 확인하고 다시 시도해 주세요.";
   if (!(error instanceof ApiError)) return { message: fallback, fields: {} };
   if (error.code === "login_id_taken") return { message: "", fields: { loginId: "이미 사용 중인 아이디예요." } };
-  const known = new Set<EducatorField>(["organizationName", "displayName", "position", "loginId", "password"]);
+  if (error.code === "invalid_invite_code") return { message: "", fields: { organizationInviteCode: "초대코드를 다시 확인해 주세요." } };
+  if (error.code === "organization_required") return { message: "", fields: { organizationName: "기관 이름을 적어 주세요." } };
+  const known = new Set<EducatorField>(["organizationName", "organizationInviteCode", "displayName", "position", "loginId", "password"]);
   const fields: Partial<Record<EducatorField, string>> = {};
   for (const field of Object.keys(error.fields ?? {})) {
     if (known.has(field as EducatorField)) fields[field as EducatorField] = field === "password" ? "비밀번호는 8자 이상이어야 합니다." : "입력값을 확인해 주세요.";
@@ -146,11 +149,14 @@ function toEducatorProfile(auth: EducatorAuthResponse) {
     position: auth.position,
     organizationId: auth.organization_id,
     organizationName: auth.organization_name,
+    organizationInviteCode: auth.organization_invite_code,
   };
 }
 
 function EducatorSignup({ onBack }: { onBack: () => void }) {
+  const [organizationMode, setOrganizationMode] = useState<OrganizationMode>("create");
   const [organizationName, setOrganizationName] = useState("");
+  const [organizationInviteCode, setOrganizationInviteCode] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [position, setPosition] = useState<"교사" | "연구자">("교사");
   const [loginId, setLoginId] = useState("");
@@ -167,7 +173,9 @@ function EducatorSignup({ onBack }: { onBack: () => void }) {
 
   async function submit() {
     const errors: Partial<Record<EducatorField, string>> = {};
-    if (!organizationName.trim()) errors.organizationName = "기관 이름을 적어 주세요.";
+    const inviteCode = organizationInviteCode.replace(/[\s-]/g, "").toUpperCase();
+    if (organizationMode === "create" && !organizationName.trim()) errors.organizationName = "기관 이름을 적어 주세요.";
+    if (organizationMode === "join" && !inviteCode) errors.organizationInviteCode = "같은 기관 선생님께 받은 초대코드를 적어 주세요.";
     if (!displayName.trim()) errors.displayName = "이름을 적어 주세요.";
     if (!LOGIN_ID_PATTERN.test(loginId)) errors.loginId = "아이디는 영어와 숫자로 4~20자예요.";
     if (password.length < 8) errors.password = "비밀번호는 8자 이상이어야 합니다.";
@@ -175,7 +183,8 @@ function EducatorSignup({ onBack }: { onBack: () => void }) {
     if (Object.keys(errors).length) return;
     setSubmitting(true);
     try {
-      const auth = await api.educatorSignup(organizationName.trim(), displayName.trim(), position, loginId, password);
+      const organization = organizationMode === "join" ? { inviteCode } : { name: organizationName.trim() };
+      const auth = await api.educatorSignup(organization, displayName.trim(), position, loginId, password);
       storeEducatorSession(auth.access_token, toEducatorProfile(auth));
       window.location.assign("/teacher/cohorts");
     } catch (error) {
@@ -190,7 +199,10 @@ function EducatorSignup({ onBack }: { onBack: () => void }) {
   return <main className="educator-signup-scene">
     <form className="educator-signup-card" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <p className="eyebrow">선생님 가입</p><h1>학급을 준비해 볼까요?</h1><p>가입한 뒤 학급을 만들고 아이들에게 참여 번호를 나눠줄 수 있어요.</p>
-      <AuthInput id="educator-organization" label="기관" value={organizationName} error={fieldErrors.organizationName} onChange={(event) => { setOrganizationName(event.target.value.slice(0, 80)); clear("organizationName"); }} placeholder="학교·센터·연구기관 이름" autoComplete="organization" />
+      <div className="auth-field"><label htmlFor="educator-organization-mode"><span>기관</span></label><select id="educator-organization-mode" value={organizationMode} onChange={(event) => { setOrganizationMode(event.target.value as OrganizationMode); clear("organizationName"); clear("organizationInviteCode"); }}><option value="create">새 기관 만들기</option><option value="join">초대코드로 합류하기</option></select></div>
+      {organizationMode === "create"
+        ? <AuthInput id="educator-organization" label="기관 이름" hint="가입하면 같은 기관 선생님께 나눌 초대코드가 생겨요" value={organizationName} error={fieldErrors.organizationName} onChange={(event) => { setOrganizationName(event.target.value.slice(0, 80)); clear("organizationName"); }} placeholder="학교·센터·연구기관 이름" autoComplete="organization" />
+        : <AuthInput id="educator-organization-invite-code" label="초대코드" hint="먼저 가입한 같은 기관 선생님의 교사 화면에 있어요" value={organizationInviteCode} error={fieldErrors.organizationInviteCode} onChange={(event) => { setOrganizationInviteCode(event.target.value.slice(0, 20)); clear("organizationInviteCode"); }} placeholder="예: K7QM2XRP4A" autoComplete="off" />}
       <AuthInput id="educator-name" label="이름" value={displayName} error={fieldErrors.displayName} onChange={(event) => { setDisplayName(event.target.value.slice(0, 40)); clear("displayName"); }} placeholder="이름을 적어 주세요" autoComplete="name" />
       <div className={`auth-field${fieldErrors.position ? " has-error" : ""}`}><label htmlFor="educator-position"><span>직위</span></label><select id="educator-position" value={position} onChange={(event) => { setPosition(event.target.value as "교사" | "연구자"); clear("position"); }}><option value="교사">교사</option><option value="연구자">연구자</option></select></div>
       <AuthInput id="educator-login-id" label="아이디" hint="영어와 숫자로 4~20자" value={loginId} error={fieldErrors.loginId} onChange={(event) => { setLoginId(event.target.value.trim()); clear("loginId"); }} placeholder="아이디를 적어 주세요" autoComplete="username" />

@@ -2042,6 +2042,7 @@ export function MoramiApp() {
           position: restored.educator.position,
           organizationId: restored.educator.organization_id,
           organizationName: restored.educator.organization_name,
+          organizationInviteCode: restored.educator.organization_invite_code,
         });
         window.location.assign("/teacher/cohorts");
       } else {

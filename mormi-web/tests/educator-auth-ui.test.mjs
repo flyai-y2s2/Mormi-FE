@@ -26,3 +26,11 @@ test("교사 화면은 허용된 학급 API만 사용한다", () => {
   assert.doesNotMatch(teacher, /api\.diagnosticReport/);
   assert.doesNotMatch(teacher, /api\.reportSummary/);
 });
+
+test("교사는 초대코드로만 기존 기관에 합류하고 자기 기관 코드를 볼 수 있다", () => {
+  assert.match(signup, /초대코드로 합류하기/);
+  assert.match(signup, /inviteCode/);
+  assert.match(signup, /invalid_invite_code/);
+  assert.match(teacher, /organizationInviteCode/);
+  assert.match(app, /organization_invite_code/);
+});
