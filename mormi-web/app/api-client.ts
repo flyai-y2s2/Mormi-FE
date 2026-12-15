@@ -559,9 +559,20 @@ export class ApiError extends Error {
      * 값은 영어 검증 메시지이므로 화면에는 그대로 쓰지 않는다.
      */
     readonly fields?: Record<string, string>,
+    /**
+     * 서버 오류(500 internal_error)에 BE가 붙이는 조회용 번호. 서버 로그의
+     * `error_id=...` 와 같은 값이라 제보받은 번호로 원인을 찾는다. 내부 정보는 담기지 않는다.
+     * 아이 화면에는 보여 주지 않는다.
+     */
+    readonly errorId?: string,
   ) {
     super(message);
   }
+}
+
+/** 교사 등 어른이 보는 화면에서 오류 문구 뒤에 붙인다. 번호가 없으면 문구를 그대로 둔다. */
+export function withErrorId(message: string, error: unknown): string {
+  return error instanceof ApiError && error.errorId ? `${message} (오류 번호: ${error.errorId})` : message;
 }
 
 function readToken() {
@@ -686,22 +697,30 @@ export async function apiRequest<T>(
     let code = "http_error";
     let message = `요청이 실패했습니다 (${response.status})`;
     let fields: Record<string, string> | undefined;
+    let errorId: string | undefined;
     try {
       const body = await response.json() as {
         code?: string;
         message?: string;
         fields?: Record<string, string>;
+        error_id?: string;
         detail?: string | { code?: string; message?: string; fields?: Record<string, string> };
       };
       const detail = typeof body.detail === "object" && body.detail !== null ? body.detail : null;
       code = detail?.code || body.code || code;
       message = detail?.message || (typeof body.detail === "string" ? body.detail : null) || body.message || message;
       fields = detail?.fields || body.fields;
+      errorId = typeof body.error_id === "string" ? body.error_id : undefined;
     } catch { /* 본문이 없을 수 있다 */ }
+    if (response.status >= 500 && errorId) {
+      // 호출부마다 로그 방식이 달라 번호가 빠지지 않도록 여기서 한 번 남긴다.
+      // 쿼리 문자열에는 개인정보가 섞일 수 있어 경로만 쓴다(BE 로그와 같은 기준).
+      console.error(`[mormi-api] 서버 오류 ${response.status} ${path.split("?")[0]} error_id=${errorId}`);
+    }
     // 세션을 먼저 정리하되 예외는 그대로 올린다. 여기서 삼키면 호출부가 빈 응답을
     // 정상값으로 알고 계속 진행해 더 알기 어려운 오류로 번진다.
     if (authScope && response.status === 401) handleUnauthorized(authScope);
-    throw new ApiError(response.status, code, message, fields);
+    throw new ApiError(response.status, code, message, fields, errorId);
   }
   if (response.status === 204) return undefined as T;
   return await response.json() as T;

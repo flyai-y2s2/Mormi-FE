@@ -7,6 +7,7 @@ import {
   ApiError,
   clearEducatorSession,
   readStoredEducator,
+  withErrorId,
   type Cohort,
   type CohortLearner,
   type CohortLearnerReport,
@@ -36,7 +37,8 @@ function errorMessage(error: unknown, fallback: string) {
     if (error.status === 404) return "아직 집계할 학습 기록이 없습니다.";
     if (error.code === "research_code_issued") return "이미 발급된 참여 번호가 포함돼 있어요.";
   }
-  return fallback;
+  // 서버 오류면 BE가 준 조회용 번호를 붙인다. 교사가 제보할 때 이 번호로 서버 로그를 찾는다.
+  return withErrorId(fallback, error);
 }
 
 function TeacherFrame({ educator, children }: { educator: EducatorProfile; children: ReactNode }) {

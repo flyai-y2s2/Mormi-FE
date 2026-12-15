@@ -25,6 +25,7 @@ const {
   storeEducatorSession,
   clearEducatorSession,
   ApiError,
+  withErrorId,
 } =
   await import("../app/api-client.ts");
 function respond(status, body) {
@@ -204,4 +205,63 @@ test("놀이동산 방문 시작·조회·완료는 배포된 방문 API 경로�
   await api.completeAmusementParkVisit("park-1");
   assert.equal(lastRequest.input, "/api/be/v1/amusement-park-visits/park-1/complete");
   assert.equal(lastRequest.init.method, "POST");
+});
+
+test("서버 오류의 error_id 를 ApiError 에 담고 콘솔에 경로와 함께 남긴다", async () => {
+  withSession();
+  setUnauthorizedHandler(null);
+  nextResponse = respond(500, {
+    code: "internal_error",
+    message: "잠시 후 다시 시도해 주세요.",
+    error_id: "7f3a9c2e41b0",
+  });
+  const logged = [];
+  const originalError = console.error;
+  console.error = (...args) => { logged.push(args.join(" ")); };
+  try {
+    await assert.rejects(() => apiRequest("/v1/progress?name=secret"), (error) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 500);
+      assert.equal(error.errorId, "7f3a9c2e41b0");
+      return true;
+    });
+  } finally {
+    console.error = originalError;
+  }
+
+  assert.equal(logged.length, 1);
+  assert.match(logged[0], /서버 오류 500 \/v1\/progress error_id=7f3a9c2e41b0/);
+  // 쿼리 문자열은 로그에 남기지 않는다.
+  assert.doesNotMatch(logged[0], /secret/);
+});
+
+test("클라이언트 오류는 error_id 없이 콘솔에 서버 오류로 남기지 않는다", async () => {
+  withSession();
+  setUnauthorizedHandler(null);
+  nextResponse = respond(404, { code: "not_found", message: "요청한 주소를 찾을 수 없습니다." });
+  const logged = [];
+  const originalError = console.error;
+  console.error = (...args) => { logged.push(args.join(" ")); };
+  try {
+    await assert.rejects(() => apiRequest("/v1/progress"), (error) => {
+      assert.equal(error.status, 404);
+      assert.equal(error.errorId, undefined);
+      return true;
+    });
+  } finally {
+    console.error = originalError;
+  }
+  assert.equal(logged.length, 0);
+});
+
+test("교사 화면 문구에는 오류 번호가 있을 때만 붙는다", () => {
+  assert.equal(
+    withErrorId("학급 목록을 불러오지 못했어요.", new ApiError(500, "internal_error", "x", undefined, "7f3a9c2e41b0")),
+    "학급 목록을 불러오지 못했어요. (오류 번호: 7f3a9c2e41b0)",
+  );
+  assert.equal(
+    withErrorId("학급 목록을 불러오지 못했어요.", new ApiError(503, "network_error", "x")),
+    "학급 목록을 불러오지 못했어요.",
+  );
+  assert.equal(withErrorId("실패", new Error("plain")), "실패");
 });
